@@ -43,9 +43,17 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
     }
     args.push(flag, value);
   };
+  const countOf = (values: readonly string[]): number => {
+    const count = values.length;
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+      throw new ProcSafeError("invalid-argument", "invalid filesystem launch array length");
+    }
+    return count;
+  };
   const addPaths = (flag: string, paths: readonly string[]) => {
     if (!Array.isArray(paths)) throw new ProcSafeError("invalid-argument", "filesystem grants must be arrays of paths");
-    for (const path of paths) addPath(flag, path);
+    const count = countOf(paths);
+    for (let i = 0; i < count; i++) addPath(flag, paths[i]);
   };
   addPaths("--read-only", options.readOnlyPaths);
   addPaths("--read-write", options.readWritePaths);
@@ -62,7 +70,9 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   addPath("--", options.executable);
   const argv = options.args ?? [];
   if (!Array.isArray(argv)) throw new ProcSafeError("invalid-argument", "filesystem launch args must be an array");
-  for (const value of argv) {
+  const count = countOf(argv);
+  for (let i = 0; i < count; i++) {
+    const value = argv[i];
     if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must be well-formed Unicode without NUL");
     args.push(value);
   }
