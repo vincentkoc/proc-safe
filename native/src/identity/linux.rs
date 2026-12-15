@@ -1,3 +1,5 @@
+mod time;
+
 use super::{ProcessIdentity, identity};
 use crate::error::{failure, io};
 use crate::procfs;
@@ -62,11 +64,11 @@ fn clock_nanos(clock: libc::clockid_t) -> Result<i128> {
     Ok(i128::from(time.tv_sec) * 1_000_000_000 + i128::from(time.tv_nsec))
 }
 
-fn boot_epoch_bounds() -> Result<(i128, i128)> {
+fn boot_epoch_bounds() -> Result<((i128, i128), i128)> {
     let before = clock_nanos(libc::CLOCK_BOOTTIME)?;
     let realtime = clock_nanos(libc::CLOCK_REALTIME)?;
     let after = clock_nanos(libc::CLOCK_BOOTTIME)?;
-    clock_sample_bounds(before, realtime, after)
+    Ok((clock_sample_bounds(before, realtime, after)?, after))
 }
 
 fn clock_sample_bounds(before: i128, realtime: i128, after: i128) -> Result<(i128, i128)> {
@@ -184,12 +186,13 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
     let Some(directory) = process_directory(root, pid)? else {
         return Ok(None);
     };
-    let before = boot_epoch_bounds()?;
+    let offset = time::boottime_offset(root)?;
+    let (before, _) = boot_epoch_bounds()?;
     let read = procfs::read_entry(root, &directory, c"stat");
     let Some(stat) = process_entry(root, pid, read)? else {
         return Ok(None);
     };
-    let after = boot_epoch_bounds()?;
+    let (after, now) = boot_epoch_bounds()?;
     let prefix = format!("{pid} (");
     let end = stat
         .iter()
@@ -216,10 +219,11 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
             "clock tick frequency is unavailable",
         ));
     }
+    let ticks = time::host_ticks(ticks, hz as u64, offset, now)?;
     let since_boot = u128::from(ticks) * 1_000_000 / hz as u128;
     let lower = boot_epoch_lower(before, after, i128::from(hz))?;
     // /proc btime truncates a whole second in addition to the birth tick.
-    let micros = lower.div_euclid(1000) + since_boot as i128;
+    let micros = (lower + offset).div_euclid(1000) + since_boot as i128;
     let micros = u64::try_from(micros)
         .map_err(|_| failure("layout-mismatch", "process start time overflow"))?;
     let since_boot = u64::try_from(since_boot).map_err(|_| {
