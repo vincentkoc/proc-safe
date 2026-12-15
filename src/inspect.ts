@@ -88,22 +88,22 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
 /** Complete Darwin or Windows PID census; unreadable facts remain explicitly unknown. */
 export function listProcesses(options: { timeoutMs: number; includeCommand?: boolean; pids?: readonly number[] }): ProcessSnapshot[] {
   const start = performance.now();
-  const timeoutMs = options?.timeoutMs;
-  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite");
-  }
-  const includeCommand = options.includeCommand;
-  if (includeCommand !== undefined && typeof includeCommand !== "boolean") {
-    throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
-  }
-  const requested = options.pids;
-  const pids = requested === undefined ? undefined : selectedValues(requested, "pids", validatePid);
-  if (!censusSupported()) {
-    throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
-  }
-  const query = getNativeBinding()?.listProcesses;
-  if (!query) throw new ProcSafeError("helper-unavailable", "native process census is unavailable");
   try {
+    const timeoutMs = options?.timeoutMs;
+    if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite");
+    }
+    const includeCommand = options.includeCommand;
+    if (includeCommand !== undefined && typeof includeCommand !== "boolean") {
+      throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
+    }
+    const requested = options.pids;
+    const pids = requested === undefined ? undefined : selectedValues(requested, "pids", validatePid);
+    if (!censusSupported()) {
+      throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
+    }
+    const query = getNativeBinding()?.listProcesses;
+    if (!query) throw new ProcSafeError("helper-unavailable", "native process census is unavailable");
     const rows = query(timeoutMs, includeCommand ?? false, pids).map(row => Object.freeze({
       pid: row.pid,
       owner: row.owner,

@@ -86,6 +86,16 @@ test.runIf(process.env.PROC_SAFE_NATIVE === "require" && process.platform === "w
   expect(verifyWindowsRuntime(readFileSync("target/inspect-child-x86.exe"), "x86", { dll: false })).toMatchObject({ cpu: "x86" });
 });
 
+test.each(["timeoutMs", "includeCommand", "pids"] as const)("census preserves a throwing %s getter", key => {
+  const cause = new Error("option read failed");
+  const options = Object.defineProperty({ timeoutMs: 1000 }, key, { get() { throw cause; } });
+  const binding = vi.spyOn(native, "getNativeBinding");
+  try {
+    expect(() => listProcesses(options)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+    expect(binding).not.toHaveBeenCalled();
+  } finally { binding.mockRestore(); }
+});
+
 test("census rejects an invalid timeout before reading optional flags", () => {
   expect(() => listProcesses({ timeoutMs: 0, get includeCommand(): boolean { throw new Error("late getter"); } }))
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
