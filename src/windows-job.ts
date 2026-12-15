@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { isUint8Array } from "node:util/types";
 import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
@@ -16,6 +17,7 @@ export type WindowsJobSpawnOptions = {
   readonly env?: Readonly<Record<string, string>>;
 };
 
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 const key = Symbol();
 const jobs = new WeakMap<WindowsJob, NativeJob>();
 const children = new WeakMap<WindowsJobChild, NativeJobChild>();
@@ -133,7 +135,9 @@ export class WindowsJobChild implements Disposable {
   readStderr(maxBytes: number): Buffer | null { uint(maxBytes, "maxBytes", 1); return call(() => nativeOwner(children, this).readStderr(maxBytes)); }
   /** A positive result has already released that prefix; acceptance is not consumption. */
   writeStdin(bytes: Buffer): number | null {
-    if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > 0xffffffff) {
+    const length = isUint8Array(bytes) && Buffer.isBuffer(bytes)
+      ? Reflect.get(typedArrayPrototype, "byteLength", bytes) : 0;
+    if (length === 0 || length > 0xffffffff) {
       throw new ProcSafeError("invalid-argument", "stdin bytes must be a nonempty Buffer with unsigned 32-bit length");
     }
     return call(() => nativeOwner(children, this).writeStdin(bytes));
