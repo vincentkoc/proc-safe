@@ -33,6 +33,19 @@ test("inspection rejects sparse environment key selections before native access"
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
+test("invalid selection lengths fail before reading any element", () => {
+  for (const length of [-1, NaN, Infinity, 0.5, 0x100000000, "0", Symbol()]) {
+    const selection = new Proxy([], { get: (_, key) => {
+      if (key === "length") return length;
+      throw new Error("unexpected selection read");
+    } });
+    expect(() => readProcessCommand(process.pid, { environmentKeys: selection }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+    expect(() => listProcesses({ timeoutMs: 1000, pids: selection }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+});
+
 test("inspection preserves typed failure when a key iterator throws", () => {
   const cause = new Error("key iteration failed");
   const keys = ["SELECTED"];
