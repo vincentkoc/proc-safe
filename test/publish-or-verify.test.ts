@@ -1,5 +1,6 @@
 import * as npmCli from "../scripts/npm-cli.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -99,7 +100,15 @@ describe("publish-or-verify", () => {
 
   it("publishes the exact validated tarball after a missing-version result", async () => {
     const artifact = await releaseArtifact();
-    const spawnNpm = vi.fn(() => ({ status: 0 }));
+    const original = resolve(artifact.directory, artifact.filename);
+    const expected = await readFile(original);
+    let staged = "";
+    const spawnNpm = vi.fn((_name: string, args: string[]) => {
+      staged = args[1]!;
+      expect(staged).not.toBe(original);
+      expect(readFileSync(staged)).toEqual(expected);
+      return { status: 0 };
+    });
     const proof = { byteEvidence: "packument-integrity" };
     const verifyPackage = vi.fn(async (_entry, options) => {
       await options.onVersionMissing();
@@ -119,12 +128,25 @@ describe("publish-or-verify", () => {
 
     expect(spawnNpm).toHaveBeenCalledWith(
       "npm",
-      ["publish", resolve(artifact.directory, artifact.filename), "--access", "public", "--provenance"],
+      ["publish", staged, "--access", "public", "--provenance"],
       { stdio: "inherit" },
     );
+    expect(existsSync(staged)).toBe(false);
     expect(log).toHaveBeenCalledWith(
       "verified @openclaw/proc-safe@9.9.9 byte identity, registry signature, and provenance (packument-integrity)",
     );
+  });
+
+  it("stops when the verified archive changes while registry verification is in flight", async () => {
+    const artifact = await releaseArtifact();
+    const spawnNpm = vi.fn(() => ({ status: 0 }));
+    const verifyPackage = vi.fn(async (_entry, options) => {
+      await writeFile(join(artifact.directory, artifact.filename), "replacement");
+      await options.onVersionMissing();
+    });
+    await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
+      verifyPackage, spawnNpm })).rejects.toThrow("artifact bytes");
+    expect(spawnNpm).not.toHaveBeenCalled();
   });
 
   it("does not republish an existing verified version", async () => {

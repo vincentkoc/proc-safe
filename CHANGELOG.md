@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish from a digest-checked release archive copy and stop if the original changes during registry verification.
+
 - Validate Windows job stdin writes against the Buffer’s actual byte length, including when a caller shadows its length properties.
 
 - Return comparable Linux boot-relative process births across observer time namespaces. Report `incomplete` when tick rounding prevents an exact comparison.

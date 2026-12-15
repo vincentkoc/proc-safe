@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runNpm } from "./npm-cli.mjs";
@@ -48,6 +49,21 @@ export function loadReleaseArtifact(packageName, artifactsDirectory) {
   return { ...artifact, path: artifactPath, integrity };
 }
 
+function publishCheckedArchive(artifact, spawnNpm) {
+  const bytes = readFileSync(artifact.path);
+  if (sha512Integrity(bytes) !== artifact.integrity) {
+    throw new Error(`${artifact.name}@${artifact.version} artifact bytes changed before publication`);
+  }
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-publish-"));
+  try {
+    const staged = join(directory, artifact.filename);
+    writeFileSync(staged, bytes, { flag: "wx", mode: 0o600 });
+    return spawnNpm("npm", ["publish", staged, "--access", "public", "--provenance"], { stdio: "inherit" });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 export async function publishOrVerify({
   packageName,
   artifactsDir,
@@ -71,11 +87,7 @@ export async function publishOrVerify({
       verifyBundle,
       wait,
       onVersionMissing: async () => {
-        publishResult = spawnNpm(
-          "npm",
-          ["publish", artifact.path, "--access", "public", "--provenance"],
-          { stdio: "inherit" },
-        );
+        publishResult = publishCheckedArchive(artifact, spawnNpm);
         if (publishResult.error) {
           log(`npm publish could not start: ${publishResult.error.message}`);
         } else if (publishResult.status !== 0) {
